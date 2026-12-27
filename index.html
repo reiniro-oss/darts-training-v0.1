@@ -21,6 +21,12 @@ button{border:0;border-radius:10px;background:var(--card);color:var(--ink);font-
 .box{background:var(--card);border-radius:10px;padding:12px;margin-bottom:8px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 svg{width:100%;height:70px;overflow:visible}small{color:var(--mut)}
+.ck{display:grid;grid-template-columns:64px 1fr 92px;gap:8px;align-items:center;background:var(--card);border-radius:10px;padding:4px 10px;margin-bottom:5px}
+.ck b{font:800 2.1rem 'Barlow Condensed',sans-serif}.ck span{text-align:right;font-weight:600}
+.mk{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.mk i{height:30px;border-radius:6px;border:2px solid var(--mut)}
+.mk i.on{background:#f2a900;border-color:#f2a900}.ck.ok{background:var(--green);color:#fff}.ck.ok i{background:#fff;border-color:#fff}
+.bar{position:sticky;bottom:env(safe-area-inset-bottom,0px);display:flex;justify-content:space-around;background:var(--blue);color:#fff;border-radius:12px;padding:8px;margin-top:10px;text-align:center}
+.bar b{display:block;font:800 2.6rem/1 'Barlow Condensed',sans-serif}
 </style></head><body><main id="app"></main>
 <script>
 const app=document.getElementById('app'),BL=[
@@ -87,14 +93,14 @@ const connectBtn=()=>app.append(btn(board?'Diana conectada: '+board:'Conectar di
 function backup(){
  app.append(btn('Copiar copia de seguridad',()=>navigator.clipboard.writeText(JSON.stringify(hist)).then(()=>alert('Copiada. Pégala en Notas.'),()=>alert('No se pudo copiar.')),'w'),
  btn('Restaurar copia',()=>{try{const t=prompt('Pega aquí la copia');if(t){Object.values(JSON.parse(t)).forEach(save);home()}}catch(e){alert('Esa copia no es válida.')}},'w'))}
-let gm=ls.get('dardos-game'),mult=1,ac=null,mute=ls.get('dardos-mute');
+let manual=false,gm=ls.get('dardos-game'),mult=1,ac=null,mute=ls.get('dardos-mute');
 const CR=[20,19,18,17,16,15,25];
 function audio(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}return ac}
 addEventListener('pointerdown',audio);
 function tones(f,len=.12,type='square'){if(mute||!audio())return;f.forEach((hz,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*len;o.type=type;o.frequency.value=hz;g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+len*1.5);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+len*1.5)})}
 function snd(n,m){if(!n)return tones([140],.25,'sawtooth');if(n===25)return tones(m===2?[523,659,784,1046,1318]:[523,784,1046]);tones(m===3?[660,880,1320]:m===2?[660,990]:[520])}
 function state(g){
- const s={left:501,pts:0,marks:0,n:0,turn:[],done:false,bust:false,c:{}};let start=501,tp=0;CR.forEach(x=>s.c[x]=0);
+ const s={left:501,pts:0,marks:0,n:0,score:0,turn:[],done:false,bust:false,c:{}};let start=501,tp=0;CR.forEach(x=>s.c[x]=0);
  for(const[n,m]of g.darts){
   if(s.done)break;
   if(n<0){while(s.turn.length&&s.turn.length<3){s.turn.push('-');s.n++}if(s.turn.length===3){s.turn=[];start=s.left;tp=0}continue}
@@ -103,7 +109,7 @@ function state(g){
   if(g.game==='501'){const p=n*m,r=s.left-p;
    if(r<0||r===1||(r===0&&m!==2)){s.left=start;s.pts-=tp;s.bust=true;while(s.turn.length<3){s.turn.push('-');s.n++}}
    else{s.left=r;s.pts+=p;tp+=p;s.done=r===0}}
-  else if(CR.includes(n)){const add=Math.min(m,3-s.c[n]);s.c[n]+=add;s.marks+=add;s.done=CR.every(x=>s.c[x]===3)}}
+  else if(CR.includes(n)){const add=Math.min(m,3-s.c[n]);s.c[n]+=add;s.marks+=add;s.score+=(m-add)*n;s.done=CR.every(x=>s.c[x]===3)}}
  return s}
 const avg=list=>{let v=0,n=0,k;for(const g of list){const s=state(g);k=g.game;v+=k==='501'?s.pts:s.marks;n+=s.n}return n?(v*3/n).toFixed(2):'–'};
 const games=t=>Object.values(hist).filter(s=>!s.del&&s.game===t).sort((a,b)=>a.date-b.date);
@@ -119,18 +125,22 @@ function playGame(){
  const s=state(gm),x01=gm.game==='501';app.innerHTML='';
  el(`<div class="row"><b>${x01?'501, cierre en doble':'Cricket'}</b><span>Dardos: ${s.n}</span></div>`);
  if(x01)el(s.left,'big');
- else el(CR.map(n=>`<div class="row"><b>${n===25?'Diana':n}</b><b>${['·','/','X','Ⓧ'][s.c[n]]}</b></div>`).join(''),'box');
+ else el(CR.map(n=>{const k=s.c[n];return `<div class="ck${k===3?' ok':''}"><b>${n===25?'Diana':n}</b><div class="mk">${[0,1,2].map(i=>`<i class="${i<k?'on':''}"></i>`).join('')}</div><span>${k===3?'Cerrado':k===2?'Falta 1':'Faltan '+(3-k)}</span></div>`}).join(''));
  el(`Media de esta partida: <b>${avg([gm])}</b> ${x01?'puntos':'marcas'} por ronda`,'mid');
  el((s.bust?'Te has pasado. ':'')+'Turno: '+(s.turn.join('  ')||'tira tu primer dardo'),'mid');
- if(s.done){el('¡Partida ganada!','box mid');app.append(btn('Jugar otra',()=>newGame(gm.game),'w pri'),btn('Volver al inicio',leave,'w'));return}
+ const bar=()=>el((x01?[['Puntos anotados',s.pts],['Te quedan',s.left]]:[['Puntos',s.score],['Por cerrar',CR.filter(n=>s.c[n]<3).length]]).map(a=>`<div>${a[0]}<b>${a[1]}</b></div>`).join(''),'bar');
+ if(s.done){bar();el('¡Partida ganada!','box mid');app.append(btn('Jugar otra',()=>newGame(gm.game),'w pri'),btn('Volver al inicio',leave,'w'));return}
  connectBtn();
+ if(board)app.append(btn(manual?'Ocultar botones':'Apuntar a mano',()=>{manual=!manual;playGame()},'w'));
+ if(!board||manual){
  const c=el('','g');c.style.gridTemplateColumns='repeat(3,1fr)';
  ['Simple','Doble','Triple'].forEach((t,i)=>c.append(btn(t,()=>{mult=i+1;playGame()},mult===i+1?'pri':'')));
  const p=el('','g');p.style.cssText='grid-template-columns:repeat(5,1fr);margin-top:8px';
  (x01?[...Array(20)].map((_,i)=>i+1):[15,16,17,18,19,20]).forEach(n=>p.append(btn(n,()=>shot(n,mult))));
  const q=el('','g');q.style.marginTop='8px';
  q.append(btn('25',()=>shot(25,1),'v'),btn('50',()=>shot(25,2),'v'),btn('Fallo',()=>shot(0,0),'r'),btn('Deshacer',()=>{gm.darts.pop();ls.set('dardos-game',gm);playGame()}));
- app.append(btn('Pasar turno',()=>shot(-1,0),'w'),btn('Abandonar partida',leave,'w'))}
+ }
+ app.append(btn('Pasar turno',()=>shot(-1,0),'w'),btn('Abandonar partida',leave,'w'));bar()}
 function gameHome(){
  el('<h2>Partidas</h2>');const g=el('','g');g.style.gridTemplateColumns='1fr 1fr';
  g.append(btn('501',()=>newGame('501'),'v'),btn('Cricket',()=>newGame('cri'),'v'));
