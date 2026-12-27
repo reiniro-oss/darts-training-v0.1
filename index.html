@@ -45,7 +45,7 @@ if(!run)home()})();
 
 const btn=(t,f,c='')=>{const b=document.createElement('button');b.textContent=t;b.className=c;b.onclick=f;return b};
 const el=(h,c)=>{const d=document.createElement('div');d.innerHTML=h;if(c)d.className=c;app.append(d);return d};
-const list=()=>Object.values(hist).filter(s=>!s.del).sort((a,b)=>a.date-b.date);
+const list=()=>Object.values(hist).filter(s=>!s.del&&!s.game).sort((a,b)=>a.date-b.date);
 const pct=(a,b)=>b?Math.round(a/b*100):null;
 function metrics(s){
  let t=0,tn=0,d=0,dn=0,m=0,cn=0,b=0,bn=0;
@@ -61,7 +61,7 @@ const NAMES={t20:['Triple 20','%'],dob:['Dobles','%'],mpr:['Cricket y Diana',' m
 const SEG={'V.0@':[25,1],'4.0@':[25,2],'OUT@':[0,0]};
 '2.3 2.4 2.5 2.6,W.1 W.0 W.2 V.2,U.1 U.0 U.2 V.4,0.1 0.3 0.5 0.6,5.1 5.2 5.4 4.6,1.0 1.1 1.3 4.4,11.1 11.2 11.4 V.6,6.2 6.4 6.5 6.6,W.3 W.4 W.5 W.6,2.0 2.1 2.2 4.3,U.3 U.4 U.5 U.6,5.0 5.3 5.5 5.6,0.0 0.2 0.4 4.5,10.3 10.4 10.5 10.6,3.0 3.1 3.2 4.2,11.0 11.3 11.5 11.6,10.1 10.0 10.2 V.3,1.2 1.4 1.5 1.6,6.1 6.0 6.3 V.5,3.3 3.4 3.5 3.6'.split(',').forEach((r,i)=>r.split(' ').forEach((c,j)=>SEG[c+'@']=[i+1,[1,3,1,2][j]]));
 let board='',last='';
-function redraw(){run?play():home()}
+function redraw(){gm?playGame():run?play():home()}
 async function connect(){
  if(!navigator.bluetooth){alert('Este navegador no tiene Bluetooth. En iPhone, abre la página con Bluefy.');return}
  try{
@@ -75,8 +75,11 @@ async function connect(){
   board=dev.name||'diana';redraw();
  }catch(e){alert('No se pudo conectar: '+e.message)}}
 function dart(code){
- const x=SEG[code];if(!x){if(code!=='BTN@'){last='Código desconocido: '+code;redraw()}return}
+ const x=SEG[code];if(code==='BTN@'&&gm)return shot(-1,0);
+ if(!x){if(code!=='BTN@'){last='Código desconocido: '+code;redraw()}return}
  const[n,m]=x;last=!n?'Fallo':n===25?(m===2?'50':'25'):['','','D','T'][m]+n;
+ if(gm)return shot(n,m);
+ snd(n,m);
  if(!run)return home();
  const k=BL[run.i].k,g=BL[run.i].g[run.tg];
  hit(k==='b'?(n===25?m:0):n!==g?0:k==='d'?+(m===2):m)}
@@ -84,9 +87,61 @@ const connectBtn=()=>app.append(btn(board?'Diana conectada: '+board:'Conectar di
 function backup(){
  app.append(btn('Copiar copia de seguridad',()=>navigator.clipboard.writeText(JSON.stringify(hist)).then(()=>alert('Copiada. Pégala en Notas.'),()=>alert('No se pudo copiar.')),'w'),
  btn('Restaurar copia',()=>{try{const t=prompt('Pega aquí la copia');if(t){Object.values(JSON.parse(t)).forEach(save);home()}}catch(e){alert('Esa copia no es válida.')}},'w'))}
+let gm=ls.get('dardos-game'),mult=1,ac=null,mute=ls.get('dardos-mute');
+const CR=[20,19,18,17,16,15,25];
+function audio(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}return ac}
+addEventListener('pointerdown',audio);
+function tones(f,len=.12,type='square'){if(mute||!audio())return;f.forEach((hz,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*len;o.type=type;o.frequency.value=hz;g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+len*1.5);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+len*1.5)})}
+function snd(n,m){if(!n)return tones([140],.25,'sawtooth');if(n===25)return tones(m===2?[523,659,784,1046,1318]:[523,784,1046]);tones(m===3?[660,880,1320]:m===2?[660,990]:[520])}
+function state(g){
+ const s={left:501,pts:0,marks:0,n:0,turn:[],done:false,bust:false,c:{}};let start=501,tp=0;CR.forEach(x=>s.c[x]=0);
+ for(const[n,m]of g.darts){
+  if(s.done)break;
+  if(n<0){while(s.turn.length&&s.turn.length<3){s.turn.push('-');s.n++}if(s.turn.length===3){s.turn=[];start=s.left;tp=0}continue}
+  if(s.turn.length===3){s.turn=[];start=s.left;tp=0;s.bust=false}
+  s.n++;s.turn.push(!n?'Fallo':n===25?(m===2?'50':'25'):['','','D','T'][m]+n);
+  if(g.game==='501'){const p=n*m,r=s.left-p;
+   if(r<0||r===1||(r===0&&m!==2)){s.left=start;s.pts-=tp;s.bust=true;while(s.turn.length<3){s.turn.push('-');s.n++}}
+   else{s.left=r;s.pts+=p;tp+=p;s.done=r===0}}
+  else if(CR.includes(n)){const add=Math.min(m,3-s.c[n]);s.c[n]+=add;s.marks+=add;s.done=CR.every(x=>s.c[x]===3)}}
+ return s}
+const avg=list=>{let v=0,n=0,k;for(const g of list){const s=state(g);k=g.game;v+=k==='501'?s.pts:s.marks;n+=s.n}return n?(v*3/n).toFixed(2):'–'};
+const games=t=>Object.values(hist).filter(s=>!s.del&&s.game===t).sort((a,b)=>a.date-b.date);
+function newGame(t){run=null;ls.set('dardos-run',null);gm={id:'g'+Date.now(),date:Date.now(),game:t,darts:[]};mult=1;awake();playGame()}
+function leave(){gm=null;ls.set('dardos-game',null);home()}
+function shot(n,m){
+ if(!gm||state(gm).done)return;
+ gm.darts.push([n,m]);mult=1;const s=state(gm);
+ if(n>=0){if(s.done)tones([523,659,784,1046,784,1046],.18);else if(s.bust&&s.turn.includes('-'))tones([300,220,150],.22,'sawtooth');else snd(n,m)}else tones([440,330]);
+ if(s.done){save(gm);ls.set('dardos-game',null)}else ls.set('dardos-game',gm);
+ playGame()}
+function playGame(){
+ const s=state(gm),x01=gm.game==='501';app.innerHTML='';
+ el(`<div class="row"><b>${x01?'501, cierre en doble':'Cricket'}</b><span>Dardos: ${s.n}</span></div>`);
+ if(x01)el(s.left,'big');
+ else el(CR.map(n=>`<div class="row"><b>${n===25?'Diana':n}</b><b>${['·','/','X','Ⓧ'][s.c[n]]}</b></div>`).join(''),'box');
+ el(`Media de esta partida: <b>${avg([gm])}</b> ${x01?'puntos':'marcas'} por ronda`,'mid');
+ el((s.bust?'Te has pasado. ':'')+'Turno: '+(s.turn.join('  ')||'tira tu primer dardo'),'mid');
+ if(s.done){el('¡Partida ganada!','box mid');app.append(btn('Jugar otra',()=>newGame(gm.game),'w pri'),btn('Volver al inicio',leave,'w'));return}
+ connectBtn();
+ const c=el('','g');c.style.gridTemplateColumns='repeat(3,1fr)';
+ ['Simple','Doble','Triple'].forEach((t,i)=>c.append(btn(t,()=>{mult=i+1;playGame()},mult===i+1?'pri':'')));
+ const p=el('','g');p.style.cssText='grid-template-columns:repeat(5,1fr);margin-top:8px';
+ (x01?[...Array(20)].map((_,i)=>i+1):[15,16,17,18,19,20]).forEach(n=>p.append(btn(n,()=>shot(n,mult))));
+ const q=el('','g');q.style.marginTop='8px';
+ q.append(btn('25',()=>shot(25,1),'v'),btn('50',()=>shot(25,2),'v'),btn('Fallo',()=>shot(0,0),'r'),btn('Deshacer',()=>{gm.darts.pop();ls.set('dardos-game',gm);playGame()}));
+ app.append(btn('Pasar turno',()=>shot(-1,0),'w'),btn('Abandonar partida',leave,'w'))}
+function gameHome(){
+ el('<h2>Partidas</h2>');const g=el('','g');g.style.gridTemplateColumns='1fr 1fr';
+ g.append(btn('501',()=>newGame('501'),'v'),btn('Cricket',()=>newGame('cri'),'v'));
+ app.append(btn(mute?'Sonido: apagado':'Sonido: encendido',()=>{mute=!mute;ls.set('dardos-mute',mute);tones([660,990]);home()},'w'));
+ el('<h2>Media de las últimas 5 partidas</h2>');
+ for(const[t,name,u]of[['501','501','puntos'],['cri','Cricket','marcas']]){
+  const all=games(t),l=all.slice(-5);
+  el(`<div class="row"><b>${name}</b><b style="font-size:1.6rem">${avg(l)}</b></div><small>${u} por ronda, ${l.length} partidas</small>`+l.reverse().map(x=>`<div class="row"><small>${new Date(x.date).toLocaleDateString('es-ES')}, ${state(x).n} dardos</small><small>${avg([x])}</small></div>`).join(''),'box')}}
 function home(){
  run=null;app.innerHTML='';el('<h1>Entreno de dardos</h1><small>'+cloud+'</small>');
- connectBtn();if(last)el('Último dardo: '+last,'mid');el('<h2>Calentamiento</h2>');const g=el('','g');[10,15,20,30].forEach(m=>g.append(btn(m+' min',()=>start(m,false),'pri')));
+ connectBtn();if(last)el('Último dardo: '+last,'mid');gameHome();el('<h2>Calentamiento</h2>');const g=el('','g');[10,15,20,30].forEach(m=>g.append(btn(m+' min',()=>start(m,false),'pri')));
  app.append(btn('Reto triple 20 (2 minutos)',()=>start(2,true),'w r'));
  backup();el('<h2>Tu progreso</h2>');const all=list();
  if(!all.length){el('Termina tu primer entreno y aquí verás tu evolución.','box');return}
@@ -100,6 +155,7 @@ function home(){
   const b=btn('Borrar',()=>{if(b.textContent==='Borrar')b.textContent='¿Seguro?';else{save({id:s.id,del:true,date:s.date,darts:[]});home()}});r.append(b)})}
 
 function start(min,reto){
+ gm=null;ls.set('dardos-game',null);
  run={id:'s'+Date.now(),date:Date.now(),min,reto,i:0,tg:0,darts:[],left:0,end:0};
  block(0);play()}
 const blockMs=i=>run.reto?120000:run.min*60000*BL[i].w;
@@ -132,7 +188,7 @@ function play(){
  if(b.g.length>1){const c=el('','g');b.g.forEach((n,j)=>c.append(btn(n,()=>{run.tg=j;keep();play()},j===run.tg?'pri':'')))}
  const opts=b.k==='d'?[['Fallo',0],['Doble',1]]:b.k==='b'?[['Fallo',0],['25',1],['50',2]]:[['Fallo',0],['Simple',1],['Doble',2],['Triple',3]];
  const pad=el('','g pad');pad.style.cssText=`margin-top:12px;grid-template-columns:repeat(${opts.length===3?3:2},1fr)`;
- opts.forEach(([t,v])=>pad.append(btn(t,()=>hit(v),v===0?'r':'v')));
+ opts.forEach(([t,v])=>pad.append(btn(t,()=>{tones([v?440+v*220:140]);hit(v)},v===0?'r':'v')));
  const c=el('','g');c.style.marginTop='12px';
  c.append(btn('Deshacer',()=>{if(mine.length){const x=run.darts.pop();run.tg=b.g.indexOf(x[1]);keep();play()}}),
  btn(run.end?'Pausa':'Empezar',()=>{if(run.end){run.left=rest();run.end=0}else{run.end=Date.now()+run.left;awake()}keep();play()}),
@@ -140,5 +196,5 @@ function play(){
  keep();tick()}
 function tick(){const c=document.getElementById('clock');if(!run||!c)return;const s=Math.ceil(rest()/1000);c.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');if(run.end&&s<=0){if(run.reto){beep();finish()}else next()}}
 setInterval(tick,250);
-if(run){if(run.end){run.left=Math.max(1000,run.end-Date.now());run.end=0}play()}else home();
+if(gm)playGame();else if(run){if(run.end){run.left=Math.max(1000,run.end-Date.now());run.end=0}play()}else home();
 </script></body></html>
